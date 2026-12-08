@@ -25,10 +25,12 @@ class RuntimeConfig:
     strict_storage: bool
 
     @classmethod
-    def detect(cls, project_root: Path, *, enable_venv_auto_check: bool = True):
+    def detect(cls, project_root: Path, *, enable_venv_auto_check: bool = True, client_name: str | None = None):
         root = project_root.resolve()
         system = platform.system().lower()
         android = _is_android(system)
+        client = os.environ.get("PI_CLIENT_NAME", "").strip() if client_name is None else client_name.strip()
+        maapicli_client = client == "MaaPiCli"
         if android:
             mode = "android"
             library_dir = _android_library_dir()
@@ -51,8 +53,8 @@ class RuntimeConfig:
             project_root=root,
             mode=mode,
             library_dir=library_dir,
-            storage=resolve_storage_policy(root, system=system, android=android),
-            manage_venv=mode == "dev" and enable_venv_auto_check and not embedded,
+            storage=resolve_storage_policy(root, system=system, android=android, client_name=client),
+            manage_venv=mode == "dev" and enable_venv_auto_check and not embedded and not maapicli_client,
             prepend_library_to_path=mode == "release" and system == "windows",
             strict_storage=android,
         )
@@ -124,6 +126,7 @@ def _android_library_dir() -> Path:
 
 def resolve_storage_policy(
     project_root: Path, *, system: str | None = None, android: bool | None = None,
+    client_name: str | None = None,
 ) -> StoragePolicy:
     """Also used once by standalone store callers which do not run main.py."""
     root = project_root.resolve()
@@ -135,6 +138,9 @@ def resolve_storage_policy(
         if not directory.is_absolute():
             raise RuntimeError("MFABD2_DATA_DIR must be an absolute path")
         return StoragePolicy(directory.resolve())
+    if not android and client_name == "MaaPiCli":
+        base = os.getenv("XDG_CONFIG_HOME") or os.path.expanduser("~/.config")
+        return StoragePolicy(Path(base) / "MaaPiCli" / "MFABD2")
     if android:
         if os.environ.get("PI_CLIENT_NAME") == "MaaFwApp" and root.name == "pi":
             return StoragePolicy(root.parent / "mfabd2-save")

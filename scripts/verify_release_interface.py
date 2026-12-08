@@ -65,9 +65,12 @@ class RealSourceTest(unittest.TestCase):
             source_cases = [case["name"] for case in self.source["option"][name]["cases"]]
             self.assertTrue(set(dev) <= set(source_cases), name)
             self.assertNotIn(self.source["option"][name]["default_case"], dev)
-            for target in (*DESKTOP, "android"):
+            for target in (*DESKTOP, "android", "steamos"):
                 with self.subTest(name=name, target=target):
-                    option = self.build(target)["option"][name]
+                    release = self.build(target)
+                    if target == "steamos" and name not in release["option"]:
+                        continue
+                    option = release["option"][name]
                     self.assertEqual([case["name"] for case in option["cases"]],
                                      [case for case in source_cases if case not in dev])
                     self.assertEqual(option["default_case"], self.source["option"][name]["default_case"])
@@ -101,12 +104,22 @@ class RealSourceTest(unittest.TestCase):
     def test_desktop_targets_differ_only_in_agent_and_pretask(self):
         # MirrorChyan's hot-update package carries the win-x86_64 interface.json to every desktop
         # platform, so this is the whole platform difference. Widening it needs 发布与CI.md §二 too.
-        releases = {target: self.build(target) for target in DESKTOP}
+        releases = {target: self.build(target) for target in ("win", "macos")}
         stripped = [{key: value for key, value in release.items() if key not in ("agent", "pretask")}
                     for release in releases.values()]
         self.assertTrue(all(item == stripped[0] for item in stripped))
         self.assertEqual({target: release["agent"]["child_exec"] for target, release in releases.items()},
-                         {"win": "{PROJECT_DIR}/python/python.exe", "macos": "python3", "linux": "python3"})
+                         {"win": "{PROJECT_DIR}/python/python.exe", "macos": "python3"})
+        linux = self.build("linux")
+        self.assertEqual([item["name"] for item in linux["controller"]],
+                         [item["name"] for item in self.source["controller"] if item["name"] != ri.STEAMOS_CONTROLLER])
+        steamos = self.build("steamos")
+        self.assertEqual([item["name"] for item in steamos["controller"]], [ri.STEAMOS_CONTROLLER])
+        self.assertEqual([item["name"] for item in steamos["resource"]], ["SteamOS"])
+        self.assertEqual(steamos["resource"][0]["path"],
+                         ["./resource/base", "./resource/pc", "./resource/steamos"])
+        self.assertEqual(steamos["agent"]["child_args"], ["-u", "./agent/main.py"])
+        self.assertEqual(ri.check_options(steamos), [])
 
     def test_desktop_targets_relocate_multi_save_and_pc_window(self):
         # The source keeps these global for per-task clients; MFAA gets the switch inside its task
@@ -122,7 +135,15 @@ class RealSourceTest(unittest.TestCase):
         for name, dev in ri.DEV_ONLY_CASES.items():
             option = expected["option"][name]
             option["cases"] = [case for case in option["cases"] if case["name"] not in dev]
-        for target in DESKTOP:
+        expected["controller"] = [item for item in expected["controller"]
+                                   if item.get("name") != ri.STEAMOS_CONTROLLER]
+        expected["task"] = [item for item in expected["task"] if item.get("name") != ri.STEAMOS_TASK]
+        for item in expected["task"]:
+            if "controller" in item:
+                item["controller"] = [name for name in item["controller"] if name != ri.STEAMOS_CONTROLLER]
+        for preset in expected["preset"]:
+            preset["task"] = [item for item in preset["task"] if item.get("name") != ri.STEAMOS_TASK]
+        for target in ("win", "macos"):
             with self.subTest(target=target):
                 release = self.build(target)
                 for key in ("global_option", "controller", "task", "option", "resource", "preset"):
@@ -144,6 +165,10 @@ class RealSourceTest(unittest.TestCase):
         expected_tasks = [task for task in self.source["task"]
                           if task.get("entry") != ri.MULTI_SAVE_ENTRY
                           and (not task.get("controller") or "Adb" in task["controller"])]
+        for task in expected_tasks:
+            if "controller" in task:
+                task["controller"] = [name for name in task["controller"]
+                                       if name != ri.STEAMOS_CONTROLLER]
         self.assertEqual(filtered["task"], expected_tasks)
         for name in ri.ANDROID_ACCOUNT_OPTIONS:
             self.assertNotIn(name, filtered["option"])

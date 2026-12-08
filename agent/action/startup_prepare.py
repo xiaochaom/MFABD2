@@ -20,7 +20,9 @@ class StartupCheckApp(CustomAction):
         # 非 ADB 平台继续进入原有加载分支；ADB 已在上方执行旧版探测。
         # PC may have launched in the separate pretask process, so enter the
         # loading branch (which also recognizes an already-ready home screen).
-        return kind == "adb" and not result.changed
+        # SteamOS attaches to the already-running Gamescope game. It must enter the
+        # normal screen-recognition branch without invoking PC bootstrap or StartApp.
+        return kind in ("adb", "linux") and (kind == "linux" or not result.changed)
 
 
 @AgentServer.custom_action("StartupRunApp")
@@ -41,7 +43,7 @@ class StartupRunApp(CustomAction):
         if result is None:
             return False
         controller = context.tasker.controller
-        if controller.info.get("type") in ("adb", "win32", "playcover"):
+        if controller.info.get("type") in ("adb", "win32", "playcover", "linux"):
             return True
         # PlayCover must already be running to connect; StartApp is unsupported.
         # Native Android overrides this node with StartApp in its resource layer.

@@ -1,0 +1,20 @@
+{
+    "StartGame_Start": {
+        "desc": "[SteamOS 覆盖] 前台游戏启动检查：跳过 Windows 窗口准备，仅识别当前 Gamescope 游戏画面。",
+        "next": [
+            "Env_AgentLost_Stop",
+            "[JumpBack]Env_AccountSave_Switch",
+            "StartGame_GameIsMaint",
+            "StartGame_Update_Data",
+            "StartGame_Update_Data_DownLoading",
+            "StartGame_Loading",
+            "StartGame_TouchStart",
+            "[JumpBack]StartGame_AbnormalBattle_Check",
+            "Global_ToHomePage_Enter",
+            "Global_ToSandBox_Enter",
+            "StartGame_Logo",
+            "StartGame_LoadingPage",
+            "Global_Null"
+        ]
+    }
+}

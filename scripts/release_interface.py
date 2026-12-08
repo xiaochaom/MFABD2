@@ -49,6 +49,9 @@ PLATFORMS = {
     # 便携 Python 没就位时退回系统 python3，见 set_agent_launch。Mac 通常不需要 -X utf8=1。
     "macos": Platform("{PROJECT_DIR}/python/bin/python3", ("-u", AGENT_MAIN), frozenset({"Win32"})),
     "linux": Platform("python3", ("-u", AGENT_MAIN), frozenset({"Win32"})),
+    # MaaPiCli 5.14.3 runs in the project directory and passes child_args literally.
+    "steamos": Platform("python3", ("-u", "./agent/main.py"), frozenset({"Win32", "Adb", "PlayCover"}),
+                        runtime_icon=False),
     # APK 的 Agent 由 android/pi-profile.yaml 的 agent.runtimes 拉起，这里只需声明存在。
     "android": Platform("python3", ("-u", AGENT_MAIN), frozenset({"Win32"}), runtime_icon=False),
 }
@@ -56,6 +59,7 @@ TARGET_PREFIXES = (
     ("win", ("win",)),
     ("macos", ("macos", "darwin", "osx")),
     ("linux", ("linux",)),
+    ("steamos", ("steamos", "steamdeck")),
     ("android", ("android",)),
 )
 
@@ -170,6 +174,8 @@ def relocate_multi_save_switch(interface, target=None):
 # controllers it names: MFAA then saves a value per controller and merges it into every task, and
 # the startup sink re-reads it at each task start — a task-level option would reach only its task.
 PC_WINDOW_OPTIONS = ("PC窗口分辨率", "PC启动最小化")
+STEAMOS_CONTROLLER = "SteamOS 游戏模式"
+STEAMOS_TASK = "[全局]启动脚本(置顶)SteamOS"
 
 
 def relocate_pc_window_options(interface, target=None):
@@ -179,6 +185,8 @@ def relocate_pc_window_options(interface, target=None):
     """
     controllers = {item.get("name"): item for item in interface.get("controller", [])}
     for name in PC_WINDOW_OPTIONS:
+        if target is not None and target.platform == "steamos" and STEAMOS_CONTROLLER in controllers:
+            continue
         option = interface.get("option", {}).get(name)
         if option is None:
             if name in interface.get("global_option", []):
@@ -200,6 +208,70 @@ def relocate_pc_window_options(interface, target=None):
                     listed.append(name)
         elif not all(name in listed for listed in lists):
             raise ValueError(f"PC window option {name!r} is neither global nor on all its controllers")
+
+
+def shape_steamos(interface, target):
+    """Build a MaaPiCli-specific PI for SteamOS without changing the MFAAvalonia Linux PI."""
+    if not any(item.get("name") == STEAMOS_CONTROLLER for item in interface.get("controller", [])):
+        return
+    if target.platform != "steamos":
+        interface["controller"] = [item for item in interface["controller"]
+                                   if item.get("name") != STEAMOS_CONTROLLER]
+        interface["resource"] = [item for item in interface["resource"] if item.get("name") != "SteamOS"]
+        interface["task"] = [item for item in interface["task"] if item.get("name") != STEAMOS_TASK]
+        for preset in interface.get("preset", []):
+            preset["task"] = [item for item in preset.get("task", []) if item.get("name") != STEAMOS_TASK]
+        for task in interface["task"]:
+            if "controller" in task:
+                task["controller"] = [name for name in task["controller"] if name != STEAMOS_CONTROLLER]
+        return
+
+    controllers = [item for item in interface["controller"] if item.get("name") == STEAMOS_CONTROLLER]
+    if not controllers:
+        return
+    if len(controllers) != 1 or controllers[0].get("type") != "Linux":
+        raise ValueError("Linux package requires one SteamOS Linux controller")
+    for task in interface["task"]:
+        names = task.get("controller", [])
+        if (STEAMOS_CONTROLLER not in names
+                and task.get("name") not in {"[全局]启动脚本(置顶)PC", "[全局]结束游戏", "[执行]刷精炼粉末"}
+                and any(name in names for name in ("PC客户端", "PC客户端(Cursor)"))):
+            names.append(STEAMOS_CONTROLLER)
+    interface["controller"] = controllers
+    interface["resource"] = [{"name": "SteamOS", "label": "SteamOS 游戏模式",
+                               "path": ["./resource/base", "./resource/pc", "./resource/steamos"],
+                               "controller": [STEAMOS_CONTROLLER]}]
+    interface["task"] = [item for item in interface["task"]
+                         if not item.get("controller") or STEAMOS_CONTROLLER in item["controller"]]
+    names = {item.get("name") for item in interface["task"]}
+    interface["preset"] = [{**preset, "task": [item for item in preset.get("task", [])
+                                                  if item.get("name") in names]}
+                            for preset in interface.get("preset", [])]
+    for preset in interface["preset"]:
+        startup = next((item for item in preset["task"] if item.get("name") == STEAMOS_TASK), None)
+        if startup is not None:
+            preset["task"] = [item for item in preset["task"]
+                               if item is not startup]
+            preset["task"].insert(2, startup)
+    interface["global_option"] = [name for name in interface["global_option"] if name not in PC_WINDOW_OPTIONS]
+    interface["option"].pop("PC窗口分辨率", None)
+    interface["option"].pop("PC启动最小化", None)
+    while True:
+        references = set(interface.get("global_option", []))
+        for section in ("task", "controller"):
+            for item in interface.get(section, []):
+                references.update(item.get("option", []))
+        for preset in interface.get("preset", []):
+            for item in preset.get("task", []):
+                references.update(item.get("option", {}).keys())
+        for definition in interface.get("option", {}).values():
+            for case in definition.get("cases", []):
+                references.update(case.get("option", []))
+        orphans = set(interface.get("option", {})) - references
+        if not orphans:
+            break
+        for name in orphans:
+            interface["option"].pop(name, None)
 
 
 ANDROID_NATIVE_LAYER = "./resource/android_native"
@@ -361,6 +433,7 @@ STEPS = (
     drop_dev_cases,
     relocate_multi_save_switch,
     relocate_pc_window_options,
+    shape_steamos,
     narrow_to_android,
     shape_pretask,
     set_agent_launch,

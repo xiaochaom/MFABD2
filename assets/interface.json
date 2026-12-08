@@ -39,6 +39,19 @@
             "permission_required": true,
             "display_short_side": 720,
             "description": "短暂抢鼠标控制权,窗口不动,不最小化"
+        },
+        {
+            "name": "SteamOS 游戏模式",
+            "label": "SteamOS 游戏模式（Gamescope）",
+            "type": "Linux",
+            "linux": {
+                "screencap": "PipeWire",
+                "pipewire_source": "Gamescope",
+                "input": "Libei",
+                "use_win32_vk_code": true
+            },
+            "display_short_side": 720,
+            "description": "SteamOS 游戏模式使用 Gamescope 截图和 Libei 输入。请将已运行的游戏保持在前台。识别资源按 16:9 游戏画面设计。"
         }
     ],
     "pretask": [
@@ -131,6 +144,15 @@
             ]
         },
         {
+            "name": "[全局]启动脚本(置顶)SteamOS",
+            "entry": "StartGame_Start",
+            "default_check": true,
+            "description": "SteamOS：只检查前台游戏并执行现有游戏流程，不启动或关闭游戏。",
+            "controller": [
+                "SteamOS 游戏模式"
+            ]
+        },
+        {
             "name": "[全局]启动脚本(置顶)PC",
             "entry": "StartGame_Start",
             "default_check": true,
@@ -148,7 +170,8 @@
                 "Adb",
                 "PC客户端",
                 "PC客户端(Cursor)",
-                "PlayCover"
+                "PlayCover",
+                "SteamOS 游戏模式"
             ],
             "default_check": true,
             "option": [
@@ -165,7 +188,8 @@
                 "Adb",
                 "PC客户端",
                 "PC客户端(Cursor)",
-                "PlayCover"
+                "PlayCover",
+                "SteamOS 游戏模式"
             ],
             "default_check": true,
             "option": [
@@ -181,7 +205,8 @@
                 "Adb",
                 "PC客户端",
                 "PC客户端(Cursor)",
-                "PlayCover"
+                "PlayCover",
+                "SteamOS 游戏模式"
             ],
             "default_check": false,
             "option": [
@@ -200,7 +225,8 @@
                 "Adb",
                 "PC客户端",
                 "PC客户端(Cursor)",
-                "PlayCover"
+                "PlayCover",
+                "SteamOS 游戏模式"
             ],
             "default_check": true,
             "description": "依次执行：<b>N稀有短剑打造</b> → <b>强化</b>与<b>分解</b> → <b>精炼</b>。<br>精炼仅以 SR 或 UR 稀有度装备为对象；首次运行无需提前锁定装备，非正常锁定的装备可能导致流程失败。<br><span style=\"background-color:rgba(255,160,0,0.2)\"><b>组合技：</b>同时启用<精炼等级上限过滤>与<精炼排序>，可构造低等级优先强化队列——当前首位装备超出等级限制后，自动推进到下一优先装备。</span>",
@@ -220,7 +246,8 @@
                 "Adb",
                 "PC客户端",
                 "PC客户端(Cursor)",
-                "PlayCover"
+                "PlayCover",
+                "SteamOS 游戏模式"
             ],
             "default_check": true,
             "option": [
@@ -237,7 +264,8 @@
                 "Adb",
                 "PC客户端",
                 "PC客户端(Cursor)",
-                "PlayCover"
+                "PlayCover",
+                "SteamOS 游戏模式"
             ],
             "option": [
                 "赛季-强制只跑指定子项",
@@ -253,7 +281,8 @@
                 "Adb",
                 "PC客户端",
                 "PC客户端(Cursor)",
-                "PlayCover"
+                "PlayCover",
+                "SteamOS 游戏模式"
             ],
             "option": [
                 "肉鸽塔日常-强制重跑"
@@ -268,7 +297,8 @@
                 "Adb",
                 "PC客户端",
                 "PC客户端(Cursor)",
-                "PlayCover"
+                "PlayCover",
+                "SteamOS 游戏模式"
             ],
             "option": [
                 "周常-强制只跑指定子项",
@@ -284,7 +314,8 @@
                 "Adb",
                 "PC客户端",
                 "PC客户端(Cursor)",
-                "PlayCover"
+                "PlayCover",
+                "SteamOS 游戏模式"
             ],
             "option": [
                 "日常-强制只跑指定子项",
@@ -300,7 +331,8 @@
                 "Adb",
                 "PC客户端",
                 "PC客户端(Cursor)",
-                "PlayCover"
+                "PlayCover",
+                "SteamOS 游戏模式"
             ],
             "description": "领取主界面<code>任务</code>页内的每日与每周任务奖励。"
         },
@@ -312,7 +344,8 @@
                 "Adb",
                 "PC客户端",
                 "PC客户端(Cursor)",
-                "PlayCover"
+                "PlayCover",
+                "SteamOS 游戏模式"
             ],
             "option": [
                 "进入前先领取邮件"
@@ -327,7 +360,8 @@
                 "Adb",
                 "PC客户端",
                 "PC客户端(Cursor)",
-                "PlayCover"
+                "PlayCover",
+                "SteamOS 游戏模式"
             ],
             "description": "领取主界面<code>通行证</code>页内的可领奖励。"
         },
@@ -339,7 +373,8 @@
                 "Adb",
                 "PC客户端",
                 "PC客户端(Cursor)",
-                "PlayCover"
+                "PlayCover",
+                "SteamOS 游戏模式"
             ],
             "description": "领取主界面<code>邮件</code>内的全部邮件奖励（含一般与商品类）。<br>无未读红点时自动跳过，不进入邮件页面。"
         },
@@ -352,7 +387,8 @@
                 "Adb",
                 "PC客户端",
                 "PC客户端(Cursor)",
-                "PlayCover"
+                "PlayCover",
+                "SteamOS 游戏模式"
             ],
             "description": "进入卡带，对含传送阵的地图依次执行探查、吸取、召集。<br>建议排在各日常任务之后、商店套利之前：先拿到材料再做料理；开着库存记账时，这个顺序盘点次数也最少。<br><span style=\"background-color:rgba(255,160,0,0.2)\"><b>前提：</b>传送阵须已激活，且周围箱庭迷雾已探明，使区域地图能完整显示传送阵图标。</span><br><b>选卡：</b>按剧情→角色→活动推进。某类允许采集的卡带本周均有完成记录时，跳过整类；进入类别后，普通模式只采集徽章彩色亮起且能识别身份的卡带，未知或未识别卡带跳过。成功采集后记录进度并在本轮跳过该卡；扫描结束不代表整类已采完。",
             "option": [
@@ -372,7 +408,8 @@
                 "Adb",
                 "PC客户端",
                 "PC客户端(Cursor)",
-                "PlayCover"
+                "PlayCover",
+                "SteamOS 游戏模式"
             ],
             "description": "<b>把攒下的代币按清单换成东西。</b>进主页面商店的九家代币商店与赛季活动商店（当期、上期），逐件按顺序购买；清单里没有的商品不会碰，也不买用钻石计价的东西。<br><br><b>每件商品分两档：</b><br>• <b>必买</b>：买得起就买。<br>• <b>有余才买</b>：给代币留够保留量之后，多出来的才拿去买。<br><br><b>什么时候换：</b><br>• 主页面商店：留到月末前最后几天。<br>• 赛季活动的上期商店：代币不会再增加，见到就换；换完会把主页的赛季入口切回当期。<br>• 赛季活动的当期商店：当期最后 3 天里每天进去，只买「当期就买」的商品。<br><span style=\"background-color:rgba(255,160,0,0.2)\"><b>注意：</b>上期商店随当期赛季一起结束，过期后代币作废。</span><br><br><b>与库存记账：</b>请排在<b>商店套利</b>之前。买成过的话，套利收尾那一次盘点会顺带把票券与养成材料一起盘上（多花一分多钟），日报里单列「商店兑换」一节；一件没买成就不多盘。<br><small>限时服装的提醒，后续版本加入。</small>",
             "option": [
@@ -388,7 +425,8 @@
                 "Adb",
                 "PC客户端",
                 "PC客户端(Cursor)",
-                "PlayCover"
+                "PlayCover",
+                "SteamOS 游戏模式"
             ],
             "description": "<b>低价买进材料，做成料理，等价格涨到峰值再卖出，赚取金币。</b><br>适合每天运行，建议排在<b>地图采集[完整]</b>之后；初次使用保持默认设置即可。<br><br><b>流程：</b>①先卖料理 → ②买材料 → ③做料理 → ④再卖料理 → ⑤卖多余材料<br>当天未到峰值的料理与材料不会出售，留待下次。<br><br><span style=\"background-color:rgba(255,160,0,0.2)\"><b>⚠️ 运行前须知</b><br>• ①④会卖出背包中已到价的料理，不论是否由本任务制作；想保留料理请关闭①④。<br>• ②会按采购名单调整游戏内的商店收藏，名单外的收藏会被取消（采购名单可在②中自定义）。<br>• ③缺料时会额外补买材料，可在③中设置补买支出上限。</span><br><small>各开关的细则见其说明。</small>",
             "option": [
@@ -455,7 +493,8 @@
                 "Adb",
                 "PlayCover",
                 "PC客户端",
-                "PC客户端(Cursor)"
+                "PC客户端(Cursor)",
+                "SteamOS 游戏模式"
             ],
             "option": [
                 "选择要刷取的技能"
@@ -468,7 +507,8 @@
                 "Adb",
                 "PlayCover",
                 "PC客户端",
-                "PC客户端(Cursor)"
+                "PC客户端(Cursor)",
+                "SteamOS 游戏模式"
             ],
             "option": [
                 "半自动作业"
@@ -12467,6 +12507,10 @@
                 {
                     "name": "[全局]结束游戏",
                     "enabled": true
+                },
+                {
+                    "name": "[全局]启动脚本(置顶)SteamOS",
+                    "enabled": true
                 }
             ]
         },
@@ -12564,6 +12608,10 @@
                 },
                 {
                     "name": "[全局]结束游戏",
+                    "enabled": true
+                },
+                {
+                    "name": "[全局]启动脚本(置顶)SteamOS",
                     "enabled": true
                 }
             ]

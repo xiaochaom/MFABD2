@@ -1,0 +1,8 @@
+{
+    "Global_ToHomePage_Arrived": {
+        "next": [
+            "[JumpBack]PVP_BgDone_Open",
+            "Global_ToHomePage_Enter"
+        ]
+    }
+}
