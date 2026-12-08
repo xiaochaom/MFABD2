@@ -10,7 +10,19 @@ import time
 from contextlib import contextmanager
 from pathlib import Path
 
-FAILURE_NODES = {'Env_AgentLost_Stop', 'Env_AccountUnavailable_Stop', 'Global_Null_Panic'}
+INTERRUPTION_NODES = {
+    'Env_AgentLost_Stop': '与 MFABD2 Agent 的通信已中断。',
+    'Env_AccountUnavailable_Stop': 'MFABD2 账号配置不可用。',
+    'StartGame_GameIsMaint': '游戏服务器暂时不可用。',
+}
+FAILURE_NODES = {
+    'Global_Null_Panic': '游戏页面恢复失败',
+    'Global_ToHomePage_Stuck': '多次尝试后仍回不到主页',
+    'Global_ToSandBox_Stuck': '多次尝试后仍回不到箱庭',
+    'Global_BackToQC_Stuck': '无法切到快速卡带的玩法页签',
+    'StartGame_Stuck': '游戏启动画面卡住',
+    'SteamOS_Equip_Worn': '游戏提示无法分解正在穿戴中的装备',
+}
 
 
 def merge(target, patch):
@@ -98,7 +110,7 @@ def agent_connection(resource, controller, tasker, root):
     try:
         if not client.connect():
             raise RuntimeError("无法连接 MFABD2 Agent")
-        yield
+        yield client, child
     finally:
         try:
             if client.connected and child.poll() is None:
@@ -112,7 +124,36 @@ def agent_connection(resource, controller, tasker, root):
                     child.wait(timeout=5)
 
 
-def run(root, project, queue, *, expected_node=None):
+def steamos_equip_overrides(resource, override):
+    # A positive cooldown check distinguishes a normal skip from a failed entry.
+    if override.get('Equip_Daily_Switch', {}).get('recognition', 'CheckCoolDown') == 'CheckCoolDown':
+        entry = override.setdefault('Equip_HomePage', {})
+        candidates = entry.get('next', (resource.get_node_data('Equip_HomePage') or {}).get('next', []))
+        entry['next'] = [*candidates, 'SteamOS_Equip_AlreadyDone']
+        override['SteamOS_Equip_AlreadyDone'] = {
+            'recognition': 'Custom', 'custom_recognition': 'CheckCoolDown',
+            'custom_recognition_param': {'match': 'all_done', 'targets': [
+                {'card_name': 'Equip_Daily', 'cycle_type': 'g_daily'},
+            ]},
+            'action': 'DoNothing', 'pre_delay': 0, 'post_delay': 0,
+        }
+
+    # Check the game's refusal before attempting another click on the same control.
+    for name in ('Equip_EquipDec', 'Equip_EquipUp_Action'):
+        node = override.setdefault(name, {})
+        candidates = node.get('next', (resource.get_node_data(name) or {}).get('next', []))
+        node['next'] = ['SteamOS_Equip_Worn', *candidates]
+    # The direct dismantle action normally returns to its caller without a next node.
+    override['Equip_EquipDec']['next'].append('SteamOS_Equip_Return')
+    override['SteamOS_Equip_Return'] = {'action': 'DoNothing', 'pre_delay': 0, 'post_delay': 0}
+    override['SteamOS_Equip_Worn'] = {
+        'recognition': 'OCR',
+        'expected': ['(?:无法|無法|不能)分解.*(?:穿戴|裝備|装備)', '(?:穿戴|裝備|装備).*不能分解'],
+        'action': 'StopTask', 'pre_delay': 0, 'post_delay': 0,
+    }
+
+
+def run(root, project, queue, *, expected_node=None, continue_on_error=False):
     from maa.resource import Resource
     from maa.tasker import Tasker
     from maa.toolkit import Toolkit
@@ -124,6 +165,8 @@ def run(root, project, queue, *, expected_node=None):
         raise RuntimeError("无法连接 Gamescope 控制器")
     if not controller.post_screencap().wait().succeeded:
         raise RuntimeError(controller.error or "无法取得游戏画面")
+    if continue_on_error:
+        print(f"[显示] {controller.display}", flush=True)
 
     resource = Resource()
     for layer in project['resource'][0]['path']:
@@ -137,35 +180,53 @@ def run(root, project, queue, *, expected_node=None):
         raise KeyboardInterrupt
 
     signal.signal(signal.SIGTERM, stop)
-    with agent_connection(resource, controller, tasker, root):
+    failed_count = 0
+    with agent_connection(resource, controller, tasker, root) as (client, child):
         try:
             for name, entry, override in queue:
                 controller.check_focus()
+                if child.poll() is not None or not client.connected:
+                    raise RuntimeError('与 MFABD2 Agent 的通信已中断。')
+                if continue_on_error and entry == 'Equip_HomePage':
+                    steamos_equip_overrides(resource, override)
                 print(f"[开始] {name}", flush=True)
                 job = tasker.post_task(entry, override)
                 while not job.done:
                     controller.check_focus()
+                    if child.poll() is not None:
+                        raise RuntimeError('MFABD2 Agent 已退出。')
                     time.sleep(0.5)
                 controller.check_focus()
                 detail = job.get()
-                nodes = [node.name for node in detail.nodes if node] if detail else []
+                nodes = [node.name for node in detail.nodes if node and node.name] if detail else []
+                interruption = next((INTERRUPTION_NODES[node] for node in reversed(nodes)
+                                     if node in INTERRUPTION_NODES), None)
+                if interruption:
+                    raise RuntimeError(interruption)
                 # Upstream can report success after timing out and taking its default on_error branch.
-                failed = FAILURE_NODES.intersection(nodes) or nodes[-1:] == ['Global_Null']
-                succeeded = job.succeeded and bool(nodes) and not failed
-                if expected_node:
-                    succeeded = succeeded and expected_node in nodes
-                print(f"[{'通过' if succeeded else '未通过'}] {name} 末尾节点={nodes[-12:]}", flush=True)
-                if not succeeded:
+                reason = next((FAILURE_NODES[node] for node in reversed(nodes) if node in FAILURE_NODES), None)
+                if not reason and nodes[-1:] == ['Global_Null']:
+                    reason = '未能识别预期的游戏画面'
+                if not reason and (not job.succeeded or not nodes or (expected_node and expected_node not in nodes)):
+                    reason = 'MFABD2 未确认任务完成'
+                if reason:
+                    failed_count += 1
+                    print(f"[未通过] {name} 原因={reason} 末尾节点={nodes[-12:]}", flush=True)
+                else:
+                    outcome = '跳过' if nodes[-1:] == ['SteamOS_Equip_AlreadyDone'] else '通过'
+                    print(f"[{outcome}] {name} 末尾节点={nodes[-12:]}", flush=True)
+                if reason and not continue_on_error:
                     return 1
         finally:
             tasker.post_stop().wait()
             controller.inactive()
-    return 0
+    return 3 if failed_count else 0
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--preset', default='日常-尽快完成')
+    parser.add_argument('--continue-on-error', action='store_true', help='单项任务失败时继续后续任务')
     parser.add_argument('--ledger', choices=('Yes', 'No'), help='覆盖库存盘点与记账开关')
     parser.add_argument('--ledger-scope', choices=('按规则', '每次全盘'), help='覆盖库存盘点范围')
     parser.add_argument('--ledger-report', choices=('Yes', 'No'), help='覆盖库存报表开关')
@@ -212,7 +273,8 @@ def main():
         except (KeyError, StopIteration, ValueError) as exc:
             parser.error(f'无法加载预设或任务：{exc}')
     try:
-        return run(root, project, queue, expected_node=expected_node)
+        return run(root, project, queue, expected_node=expected_node,
+                   continue_on_error=args.continue_on_error and expected_node is None)
     except (RuntimeError, OSError) as exc:
         print(f"[停止] {exc}", file=sys.stderr)
         return 1

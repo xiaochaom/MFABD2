@@ -253,6 +253,10 @@ def shape_steamos(interface, target):
             preset["task"] = [item for item in preset["task"]
                                if item is not startup]
             preset["task"].insert(2, startup)
+        if preset.get("name") == "日常-尽快完成":
+            battle = next((item for item in preset["task"] if item.get("name") == "[执行]赛季活动快速战斗"), None)
+            if battle is not None:
+                battle.setdefault("option", {}).setdefault("赛季活动快速战斗难度", "普通")
     interface["global_option"] = [name for name in interface["global_option"] if name not in PC_WINDOW_OPTIONS]
     interface["option"].pop("PC窗口分辨率", None)
     interface["option"].pop("PC启动最小化", None)
