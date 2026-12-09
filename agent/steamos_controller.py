@@ -3,12 +3,21 @@
 import os
 import re
 import subprocess
+import time
 from dataclasses import dataclass
 
 import numpy as np
 from maa.controller import CustomController, LinuxController
 from maa.define import MaaLinuxInputMethodEnum, MaaLinuxScreencapMethodEnum
 from maa.toolkit import Toolkit
+
+
+CAPTURE_ATTEMPTS = 3
+CAPTURE_RETRY_DELAY = 0.12
+
+
+class FrameUnavailable(RuntimeError):
+    """A screenshot that cannot safely be mapped to the game window."""
 
 
 @dataclass(frozen=True)
@@ -28,7 +37,7 @@ class Viewport:
         if (top > 0 and height - game_height <= height // 5
                 and image[:top].max() <= 12 and image[top + game_height:].max() <= 12):
             return cls(0, top, width, game_height)
-        raise RuntimeError(f"游戏截图是 {width}×{height}，未找到 16:9 游戏画面")
+        raise FrameUnavailable(f"游戏截图是 {width}×{height}，未找到 16:9 游戏画面")
 
     def point(self, x, y):
         return self.x + max(0, min(x, self.width - 1)), self.y + max(0, min(y, self.height - 1))
@@ -87,6 +96,7 @@ class GamescopeController(CustomController):
         self.native.set_screenshot_use_raw_size(True)
         self.viewport = None
         self.input_viewport = None
+        self.capture_size = None
         self.error = None
         self.buttons = set()
         self.keys = set()
@@ -108,35 +118,59 @@ class GamescopeController(CustomController):
             self.error = f"BrownDust II 已失去前台焦点：{exc}"
             raise RuntimeError(self.error) from exc
 
+    def _window_size(self):
+        _, window, game_display = self.identity
+        info = subprocess.check_output(
+            ["xwininfo", "-id", hex(window)], env={**os.environ, "DISPLAY": game_display},
+            text=True, timeout=2, stderr=subprocess.DEVNULL,
+        )
+        match = re.search(r"Width:\s*(\d+).*?Height:\s*(\d+)", info, re.S)
+        return tuple(map(int, match.groups())) if match else None
+
+    def _map_frame(self, image):
+        capture_size = (image.shape[1], image.shape[0])
+        try:
+            viewport = Viewport.from_frame(image)
+        except FrameUnavailable:
+            # A HUD can draw in the compositor's bars after the first clean frame.
+            # Reuse the crop only for the same frame size and a separate game
+            # window that still exactly matches the previously confirmed crop.
+            if (self.viewport is None or capture_size != self.capture_size
+                    or self.input_viewport == self.viewport
+                    or self._window_size() != (self.viewport.width, self.viewport.height)):
+                raise
+            return self.viewport
+        if viewport != self.viewport or capture_size != self.capture_size:
+            window_size = self._window_size()
+            if window_size == (viewport.width, viewport.height):
+                # EIS uses the game window's coordinates without the compositor's bars.
+                self.input_viewport = Viewport(0, 0, viewport.width, viewport.height)
+            elif window_size == capture_size:
+                self.input_viewport = viewport
+            else:
+                raise FrameUnavailable(f"无法映射 Gamescope 截图到游戏窗口：{window_size}")
+            self.viewport, self.capture_size = viewport, capture_size
+            print(f"Gamescope {capture_size[0]}×{capture_size[1]} → {viewport}，输入 {self.input_viewport}",
+                  flush=True)
+        return viewport
+
     def screencap(self):
         try:
-            self.check_focus()
-            image = self.native.post_screencap().wait().get()
-            if image is None or not image.size:
-                raise RuntimeError("Gamescope 未返回画面")
-            self.check_focus()
-            viewport = Viewport.from_frame(image)
-            if viewport != self.viewport:
-                _, window, game_display = self.identity
-                info = subprocess.check_output(
-                    ["xwininfo", "-id", hex(window)], env={**os.environ, "DISPLAY": game_display},
-                    text=True, timeout=2, stderr=subprocess.DEVNULL,
-                )
-                match = re.search(r"Width:\s*(\d+).*?Height:\s*(\d+)", info, re.S)
-                window_size = tuple(map(int, match.groups())) if match else None
-                if window_size == (viewport.width, viewport.height):
-                    # EIS on the game Xwayland display uses window coordinates. The compositor's
-                    # letterboxing is outside this window and exists only in the captured frame.
-                    self.input_viewport = Viewport(0, 0, viewport.width, viewport.height)
-                elif window_size == (image.shape[1], image.shape[0]):
-                    self.input_viewport = viewport
-                else:
-                    raise RuntimeError(f"无法映射 Gamescope 截图到游戏窗口：{window_size}")
-                print(f"Gamescope {image.shape[1]}×{image.shape[0]} → {viewport}，输入 {self.input_viewport}",
-                      flush=True)
-                self.viewport = viewport
-            return image[viewport.y:viewport.y + viewport.height,
-                         viewport.x:viewport.x + viewport.width].copy()
+            for attempt in range(CAPTURE_ATTEMPTS):
+                self.check_focus()
+                image = self.native.post_screencap().wait().get()
+                self.check_focus()
+                try:
+                    if image is None or not image.size:
+                        raise FrameUnavailable("Gamescope 未返回画面")
+                    viewport = self._map_frame(image)
+                except FrameUnavailable as exc:
+                    if attempt + 1 == CAPTURE_ATTEMPTS:
+                        raise RuntimeError(f"连续 {CAPTURE_ATTEMPTS} 次截图无法使用：{exc}") from exc
+                    time.sleep(CAPTURE_RETRY_DELAY)
+                    continue
+                return image[viewport.y:viewport.y + viewport.height,
+                             viewport.x:viewport.x + viewport.width].copy()
         except (OSError, RuntimeError, subprocess.SubprocessError) as exc:
             self.error = str(exc)
             return np.empty((0, 0, 3), dtype=np.uint8)

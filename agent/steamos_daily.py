@@ -153,7 +153,70 @@ def steamos_equip_overrides(resource, override):
     }
 
 
-def run(root, project, queue, *, expected_node=None, continue_on_error=False):
+def steamos_weekly_overrides(override):
+    # The Deck renders the quick card artwork at a smaller size than ADB.
+    # Match the artwork inside the card so locks and pins don't affect recognition.
+    override.setdefault('Fishing_PackIn', {}).update(
+        roi=[18, 556, 1227, 104],
+        template=['Qcard_Fishing_SteamOS.png', 'Qcard_Fishing.png'],
+        threshold=[0.78, 0.70],
+    )
+    quick_card = override.setdefault('Fishing_QuickCart', {})
+    quick_card['anchor'] = {**quick_card.get('anchor', {}), 'QCPack': 'SteamOS_Fishing_CardGate'}
+    override['SteamOS_Fishing_CardGate'] = {
+        'recognition': 'Or', 'any_of': ['Fishing_PackIn'],
+        'action': 'DoNothing', 'pre_delay': 0, 'post_delay': 0,
+        'next': ['SteamOS_Fishing_Locked', 'Fishing_PackIn'],
+    }
+    override['SteamOS_Fishing_Locked'] = {
+        'recognition': 'And',
+        'all_of': [
+            {'sub_name': 'FishingCard', 'recognition': 'TemplateMatch',
+             'roi': [18, 556, 1227, 104], 'template': ['Qcard_Fishing_SteamOS.png'], 'threshold': 0.78},
+            {'recognition': 'TemplateMatch', 'roi': 'FishingCard', 'roi_offset': [-22, -17, -34, -12],
+             'template': ['Qcard_Fishing_SteamOS_LockedCorner.png'], 'threshold': 0.94},
+        ],
+        'action': 'StopTask', 'pre_delay': 0, 'post_delay': 0,
+    }
+
+
+def steamos_quest_list_overrides(resource, override):
+    # Add a SteamOS-only home button recognizer; keep the upstream quest nodes intact.
+    original_start = resource.get_node_data('RewardsDaily_Start') or {}
+    start = override.setdefault('RewardsDaily_Start', {})
+    candidates = list(start.get('next', original_start.get('next', [])))
+    for index, candidate in enumerate(candidates):
+        name = candidate.get('name') if isinstance(candidate, dict) else candidate
+        if name == 'RewardsDaily_DailyReward':
+            candidates.insert(index, 'SteamOS_RewardsDaily_Button')
+            break
+    else:
+        return
+    start['next'] = candidates
+
+    override['SteamOS_RewardsDaily_Button'] = {
+        'recognition': 'And',
+        'all_of': [
+            {'sub_name': 'OCR', 'recognition': 'OCR', 'roi': [430, 664, 62, 32],
+             'expected': ['任务', '任務']},
+            'Sub_Ocr_Enable_Clr',
+        ],
+        'action': 'Click',
+        'post_delay': 1200,
+        'next': ['RewardsDaily_GetDailyReward', 'SteamOS_RewardsDaily_Page',
+                 '[JumpBack]Global_WaitingForLoading'],
+    }
+    page = dict(resource.get_node_data('RewardsDaily_GetDailyReward') or {})
+    page.update(override.get('RewardsDaily_GetDailyReward', {}))
+    if isinstance(page.get('recognition'), dict):
+        recognition = page['recognition']
+        page['recognition'] = {**recognition, 'param': {**recognition.get('param', {}), 'roi': [170, 14, 165, 52]}}
+    else:
+        page['roi'] = [170, 14, 165, 52]
+    override['SteamOS_RewardsDaily_Page'] = page
+
+
+def run(root, project, queue, *, expected_node=None, continue_on_error=False, report_skips=False):
     from maa.resource import Resource
     from maa.tasker import Tasker
     from maa.toolkit import Toolkit
@@ -189,6 +252,10 @@ def run(root, project, queue, *, expected_node=None, continue_on_error=False):
                     raise RuntimeError('与 MFABD2 Agent 的通信已中断。')
                 if continue_on_error and entry == 'Equip_HomePage':
                     steamos_equip_overrides(resource, override)
+                if report_skips and continue_on_error and entry == 'Weekly_Start':
+                    steamos_weekly_overrides(override)
+                if report_skips and continue_on_error and entry == 'RewardsDaily_Start':
+                    steamos_quest_list_overrides(resource, override)
                 print(f"[开始] {name}", flush=True)
                 job = tasker.post_task(entry, override)
                 while not job.done:
@@ -205,6 +272,9 @@ def run(root, project, queue, *, expected_node=None, continue_on_error=False):
                     raise RuntimeError(interruption)
                 # Upstream can report success after timing out and taking its default on_error branch.
                 reason = next((FAILURE_NODES[node] for node in reversed(nodes) if node in FAILURE_NODES), None)
+                if not reason and report_skips and entry == 'Weekly_Start' and 'SteamOS_Fishing_Locked' in nodes:
+                    print(f"[跳过] {name} 原因=钓鱼卡带未解锁 末尾节点={nodes[-12:]}", flush=True)
+                    continue
                 if not reason and nodes[-1:] == ['Global_Null']:
                     reason = '未能识别预期的游戏画面'
                 if not reason and (not job.succeeded or not nodes or (expected_node and expected_node not in nodes)):
@@ -227,6 +297,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--preset', default='日常-尽快完成')
     parser.add_argument('--continue-on-error', action='store_true', help='单项任务失败时继续后续任务')
+    parser.add_argument('--report-skips', action='store_true',
+                        help='Report configured SteamOS-only skips without changing upstream task nodes.')
     parser.add_argument('--ledger', choices=('Yes', 'No'), help='覆盖库存盘点与记账开关')
     parser.add_argument('--ledger-scope', choices=('按规则', '每次全盘'), help='覆盖库存盘点范围')
     parser.add_argument('--ledger-report', choices=('Yes', 'No'), help='覆盖库存报表开关')
@@ -274,7 +346,8 @@ def main():
             parser.error(f'无法加载预设或任务：{exc}')
     try:
         return run(root, project, queue, expected_node=expected_node,
-                   continue_on_error=args.continue_on_error and expected_node is None)
+                   continue_on_error=args.continue_on_error and expected_node is None,
+                   report_skips=args.report_skips and expected_node is None)
     except (RuntimeError, OSError) as exc:
         print(f"[停止] {exc}", file=sys.stderr)
         return 1
